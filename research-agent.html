@@ -1,0 +1,1665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AI Research Assistant — Groq + RAG</title>
+<!-- PDF.js for full PDF text extraction -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<style>
+    /* ── Reset & Variables ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:           #0d1117;
+      --surface:      #161b22;
+      --surface-2:    #21262d;
+      --surface-3:    #2d333b;
+      --border:       #30363d;
+      --text:         #e6edf3;
+      --text-muted:   #8b949e;
+      --accent:       #3b82d4;
+      --accent-dim:   #1d4ed8;
+      --accent-glow:  #1a3a5c;
+      --ai-bubble:    #0d1e38;
+      --user-bubble:  #0f2a1a;
+      --user-border:  #1a5c3a;
+      --tag-bg:       #21262d;
+      --danger:       #f85149;
+      --danger-bg:    #3d0f0f;
+      --warn:         #d29922;
+      --success:      #3fb950;
+      --purple:       #7c5cd8;
+      --font:         -apple-system, "Segoe UI", system-ui, sans-serif;
+      --mono:         "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --radius:       10px;
+    }
+
+    html, body { height: 100%; font-family: var(--font); font-size: 14px; background: var(--bg); color: var(--text); line-height: 1.6; overflow: hidden; }
+
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    /* ── App Grid ── */
+    .app {
+      display: grid;
+      grid-template-rows: 58px 1fr;
+      grid-template-columns: 285px 1fr;
+      grid-template-areas: "hdr hdr" "side main";
+      height: 100vh;
+    }
+
+    /* ══════════════════════════════════
+       HEADER
+    ══════════════════════════════════ */
+    .app-hdr {
+      grid-area: hdr;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center;
+      padding: 0 20px; gap: 13px;
+    }
+
+    .hdr-logo {
+      width: 36px; height: 36px; border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent) 0%, var(--purple) 100%);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .hdr-logo svg { width: 20px; height: 20px; fill: #fff; }
+
+    .hdr-text h1  { font-size: 15.5px; font-weight: 700; letter-spacing: -.2px; }
+    .hdr-text p   { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+
+    .hdr-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+    .hdr-badge {
+      font-size: 11px; font-weight: 600; padding: 3px 10px;
+      border-radius: 20px; display: flex; align-items: center; gap: 5px;
+    }
+    .hdr-badge.live { background: #0e2e45; border: 1px solid #1a6a9a; color: #79b8ff; }
+    .hdr-badge.ok   { background: #0e2e18; border: 1px solid #238636; color: var(--success); }
+    .hdr-badge.ok::before {
+      content:''; width:6px; height:6px; border-radius:50%;
+      background: var(--success); animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.35} }
+
+    .hdr-tools { display: flex; gap: 6px; }
+    .hdr-tool-btn {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 7px; padding: 5px 10px; font-size: 11.5px; color: var(--text-muted);
+      cursor: pointer; display: flex; align-items: center; gap: 5px;
+      transition: background .13s, border-color .13s, color .13s;
+    }
+    .hdr-tool-btn:hover { background: var(--surface-3); border-color: var(--accent); color: var(--text); }
+    .hdr-tool-btn svg { width: 13px; height: 13px; fill: currentColor; }
+
+    /* ══════════════════════════════════
+       SIDEBAR
+    ══════════════════════════════════ */
+    .sidebar {
+      grid-area: side;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      overflow-y: auto; display: flex; flex-direction: column;
+      padding-bottom: 14px;
+    }
+
+    .s-sec { padding: 14px 13px 0; }
+    .s-sec + .s-sec { margin-top: 2px; }
+
+    .s-ttl {
+      font-size: 9.5px; font-weight: 700; letter-spacing: .1em;
+      text-transform: uppercase; color: var(--text-muted);
+      margin-bottom: 7px; padding-left: 2px;
+    }
+
+    .p-list { display: flex; flex-direction: column; gap: 5px; }
+
+    .p-btn {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; color: var(--text);
+      font-size: 12.5px; line-height: 1.4; cursor: pointer;
+      text-align: left; display: flex; align-items: flex-start; gap: 8px;
+      transition: background .13s, border-color .13s; width: 100%;
+    }
+    .p-btn:hover { background: var(--surface-3); border-color: var(--accent); }
+    .p-btn .em { flex-shrink: 0; font-size: 14px; margin-top: 1px; }
+
+    .recent-list { display: flex; flex-direction: column; gap: 4px; }
+
+    .recent-item {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 7px; padding: 7px 10px;
+      display: flex; align-items: center; gap: 7px;
+      cursor: pointer; transition: background .13s, border-color .13s;
+    }
+    .recent-item:hover { background: var(--surface-3); border-color: var(--accent); }
+    .recent-item .ri-icon { font-size: 12px; flex-shrink: 0; color: var(--text-muted); }
+    .recent-item .ri-txt  { font-size: 12px; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+    .recent-item .ri-del  { font-size: 11px; color: var(--text-muted); cursor: pointer; padding: 2px; opacity: 0; transition: opacity .13s; }
+    .recent-item:hover .ri-del { opacity: 1; }
+    .recent-item .ri-del:hover { color: var(--danger); }
+
+    .no-recent { font-size: 12px; color: var(--text-muted); padding: 4px 2px; }
+
+    .tools-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+    .tool-card {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 10px 8px;
+      cursor: pointer; transition: background .13s, border-color .13s;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .tool-card:hover { background: var(--surface-3); border-color: var(--accent); }
+    .tool-card .tc-icon { font-size: 20px; }
+    .tool-card .tc-name { font-size: 11.5px; font-weight: 600; color: var(--text); }
+    .tool-card .tc-desc { font-size: 10.5px; color: var(--text-muted); line-height: 1.4; }
+
+    .a-btn {
+      width: 100%; background: transparent; border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; color: var(--text);
+      font-size: 12.5px; cursor: pointer; display: flex; align-items: center;
+      gap: 8px; transition: background .13s, border-color .13s; margin-bottom: 5px;
+      font-family: var(--font);
+    }
+    .a-btn:hover         { background: var(--surface-3); border-color: var(--accent); }
+    .a-btn.danger:hover  { border-color: var(--danger); color: var(--danger); background: var(--danger-bg); }
+    .a-btn svg { width: 14px; height: 14px; fill: currentColor; flex-shrink: 0; }
+
+    .stats-row { display: flex; gap: 6px; }
+    .stat-card {
+      flex: 1; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px;
+    }
+    .stat-val   { font-size: 20px; font-weight: 700; color: var(--accent); line-height: 1.2; }
+    .stat-lbl   { font-size: 10px; color: var(--text-muted); }
+
+    hr.s-div { border: none; border-top: 1px solid var(--border); margin: 12px 13px 0; }
+
+    /* ══════════════════════════════════
+       MAIN CHAT
+    ══════════════════════════════════ */
+    .main {
+      grid-area: main;
+      display: flex; flex-direction: column;
+      overflow: hidden; background: var(--bg);
+    }
+
+    .welcome-banner {
+      margin: 16px 20px 0;
+      background: linear-gradient(135deg, #0d1e38 0%, #130d2d 100%);
+      border: 1px solid #1a3a6a;
+      border-radius: 12px; padding: 16px 18px;
+      display: flex; gap: 13px; align-items: flex-start; flex-shrink: 0;
+    }
+    .wb-icon { font-size: 26px; flex-shrink: 0; margin-top: 2px; }
+    .wb-h2   { font-size: 14.5px; font-weight: 700; color: #79b8ff; margin-bottom: 4px; }
+    .wb-p    { font-size: 12.5px; color: var(--text-muted); line-height: 1.65; }
+    .wb-caps { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+    .wb-cap  {
+      background: #0d1e38; border: 1px solid #1a3a6a;
+      color: #79b8ff; font-size: 11px; padding: 2px 9px; border-radius: 12px;
+    }
+
+    .attach-bar {
+      display: none; flex-wrap: wrap; gap: 6px;
+      padding: 8px 20px 0; flex-shrink: 0;
+    }
+    .attach-bar.visible { display: flex; }
+    .attach-chip {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 20px; padding: 4px 10px 4px 8px;
+      display: flex; align-items: center; gap: 6px;
+      font-size: 12px; color: var(--text);
+    }
+    .attach-chip .ac-icon { font-size: 14px; }
+    .attach-chip .ac-del {
+      cursor: pointer; color: var(--text-muted); font-size: 13px;
+      line-height: 1; margin-left: 2px;
+    }
+    .attach-chip .ac-del:hover { color: var(--danger); }
+
+    .messages {
+      flex: 1; overflow-y: auto;
+      padding: 14px 20px; display: flex; flex-direction: column; gap: 14px;
+    }
+
+    .msg { display: flex; gap: 9px; max-width: 860px; }
+    .msg.user { flex-direction: row-reverse; margin-left: auto; }
+
+    .msg-avatar {
+      width: 30px; height: 30px; border-radius: 50%;
+      flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; margin-top: 3px;
+    }
+    .msg.ai   .msg-avatar { background: linear-gradient(135deg, var(--accent), var(--purple)); color: #fff; }
+    .msg.user .msg-avatar { background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); }
+
+    .msg-body { display: flex; flex-direction: column; gap: 3px; max-width: calc(100% - 42px); }
+    .msg.user .msg-body { align-items: flex-end; }
+
+    .msg-meta { font-size: 10.5px; color: var(--text-muted); display: flex; gap: 6px; align-items: center; }
+    .msg-name { font-weight: 600; color: var(--text); font-size: 11.5px; }
+    .msg-model { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 0px 7px; font-size: 10px; color: var(--text-muted); }
+
+    .msg-bubble {
+      padding: 10px 14px; border-radius: 11px;
+      font-size: 13.5px; line-height: 1.72;
+      word-break: break-word;
+    }
+    .msg.ai   .msg-bubble { background: var(--ai-bubble); border: 1px solid #1a3a6a; border-top-left-radius: 3px; }
+    .msg.user .msg-bubble { background: var(--user-bubble); border: 1px solid var(--user-border); border-top-right-radius: 3px; white-space: pre-wrap; }
+    .msg-bubble.error     { background: var(--danger-bg); border-color: var(--danger); color: #ffb3b0; }
+
+    /* Markdown inside AI bubbles */
+    .msg-bubble p       { margin-bottom: 6px; }
+    .msg-bubble p:last-child { margin-bottom: 0; }
+    .msg-bubble h1, .msg-bubble h2, .msg-bubble h3 { font-weight: 700; margin: 10px 0 4px; color: var(--text); }
+    .msg-bubble h1 { font-size: 15px; }
+    .msg-bubble h2 { font-size: 14px; }
+    .msg-bubble h3 { font-size: 13.5px; }
+    .msg-bubble ul, .msg-bubble ol { padding-left: 18px; margin: 5px 0; }
+    .msg-bubble li { margin-bottom: 3px; }
+    .msg-bubble strong { font-weight: 700; }
+    .msg-bubble em { font-style: italic; color: var(--text-muted); }
+    .msg-bubble blockquote { border-left: 3px solid var(--accent); padding-left: 10px; margin: 6px 0; color: var(--text-muted); }
+    .msg-bubble hr { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+    .msg-bubble a { color: var(--accent); text-decoration: none; }
+    .msg-bubble a:hover { text-decoration: underline; }
+    .msg-bubble code {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 4px; padding: 1px 5px;
+      font-family: var(--mono); font-size: 12.5px;
+    }
+    .msg-bubble pre {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 7px; padding: 10px 12px;
+      overflow-x: auto; margin: 8px 0;
+    }
+    .msg-bubble pre code { background: none; border: none; padding: 0; }
+    .msg-bubble table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 12.5px; }
+    .msg-bubble th, .msg-bubble td { border: 1px solid var(--border); padding: 5px 9px; }
+    .msg-bubble th { background: var(--surface-2); font-weight: 700; }
+
+    .bubble-attach { margin-top: 6px; }
+    .ba-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 6px; padding: 3px 9px; font-size: 11.5px; color: var(--text-muted);
+    }
+
+    .msg-actions { display: flex; gap: 5px; margin-top: 3px; }
+    .msg-act-btn {
+      background: transparent; border: 1px solid var(--border);
+      border-radius: 6px; padding: 2px 8px; font-size: 11px;
+      color: var(--text-muted); cursor: pointer;
+      transition: background .12s, color .12s; font-family: var(--font);
+    }
+    .msg-act-btn:hover { background: var(--surface-2); color: var(--text); }
+
+    .typing-wrap { padding: 0 20px 10px; display: none; }
+    .typing-wrap.visible { display: flex; align-items: center; gap: 9px; }
+    .typing-dots {
+      background: var(--ai-bubble); border: 1px solid #1a3a6a;
+      border-radius: 11px; padding: 10px 14px;
+      display: flex; gap: 5px; align-items: center;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: bounce .85s infinite; }
+    .dot:nth-child(2) { animation-delay: .15s; }
+    .dot:nth-child(3) { animation-delay: .3s; }
+    @keyframes bounce { 0%,80%,100%{transform:translateY(0);opacity:.5}40%{transform:translateY(-5px);opacity:1} }
+
+    /* ── Input area ── */
+    .input-area {
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 11px 18px 13px;
+      flex-shrink: 0;
+    }
+
+    .mode-tabs { display: flex; gap: 5px; margin-bottom: 9px; }
+    .mode-tab {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 11px; font-size: 11.5px;
+      color: var(--text-muted); cursor: pointer; font-family: var(--font);
+      transition: background .13s, border-color .13s, color .13s;
+    }
+    .mode-tab:hover  { background: var(--surface-3); color: var(--text); }
+    .mode-tab.active { background: var(--accent-glow); border-color: var(--accent); color: #79b8ff; }
+
+    .input-row  { display: flex; gap: 8px; align-items: flex-end; }
+    .input-wrap {
+      flex: 1; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: var(--radius); display: flex; align-items: flex-end;
+      padding: 2px 4px 2px 12px; transition: border-color .14s;
+    }
+    .input-wrap:focus-within { border-color: var(--accent); }
+    #userInput {
+      flex: 1; background: transparent; border: none; outline: none;
+      color: var(--text); font-family: var(--font); font-size: 13.5px;
+      line-height: 1.6; resize: none; max-height: 120px;
+      padding: 8px 0; overflow-y: auto;
+    }
+    #userInput::placeholder { color: var(--text-muted); }
+
+    .attach-trigger {
+      background: transparent; border: none; cursor: pointer;
+      color: var(--text-muted); padding: 6px; display: flex; align-items: center;
+      transition: color .13s;
+    }
+    .attach-trigger:hover { color: var(--accent); }
+    .attach-trigger svg { width: 17px; height: 17px; fill: currentColor; }
+
+    .send-btn {
+      background: var(--accent); border: none; border-radius: 8px;
+      width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; flex-shrink: 0; margin-bottom: 2px;
+      transition: background .13s, transform .1s;
+    }
+    .send-btn:hover   { background: var(--accent-dim); }
+    .send-btn:active  { transform: scale(.92); }
+    .send-btn:disabled{ opacity: .45; cursor: not-allowed; }
+    .send-btn svg { width: 17px; height: 17px; fill: #fff; }
+
+    .input-hint { font-size: 10.5px; color: var(--text-muted); text-align: center; margin-top: 7px; }
+    kbd {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 4px; padding: 1px 5px; font-size: 10px; font-family: var(--font);
+    }
+
+    #fileInput { display: none; }
+
+    /* ── RAG status panel ── */
+    .rag-status {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 11px; font-size: 12px;
+    }
+    .rag-empty { color: var(--text-muted); line-height: 1.5; }
+    .rag-doc {
+      display: flex; align-items: center; gap: 7px;
+      padding: 4px 0; border-bottom: 1px solid var(--border);
+    }
+    .rag-doc:last-child { border-bottom: none; }
+    .rag-doc-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
+    .rag-doc-chunks { font-size: 10.5px; color: var(--accent); white-space: nowrap; }
+    .rag-doc-del { cursor: pointer; color: var(--text-muted); font-size: 12px; flex-shrink: 0; }
+    .rag-doc-del:hover { color: var(--danger); }
+
+    /* indexing progress bar */
+    .rag-progress {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 11px; font-size: 12px; color: var(--text-muted);
+    }
+    .rag-bar-wrap { background: var(--surface-3); border-radius: 4px; height: 5px; margin-top: 6px; overflow: hidden; }
+    .rag-bar      { height: 100%; background: var(--accent); border-radius: 4px; transition: width .2s; }
+
+    /* RAG context tag on AI messages */
+    .rag-tag {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #0d1e38; border: 1px solid #1a3a6a;
+      color: #79b8ff; font-size: 10px; padding: 1px 7px; border-radius: 10px;
+      margin-bottom: 5px;
+    }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(30px);
+      background: var(--surface-3); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 18px; font-size: 12.5px; color: var(--text);
+      opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; z-index: 1000;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Responsive ── */
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 240px 1fr; }
+    }
+    @media (max-width: 640px) {
+      .app {
+        grid-template-columns: 1fr;
+        grid-template-rows: 58px auto 1fr;
+        grid-template-areas: "hdr" "side" "main";
+        height: auto; min-height: 100vh; overflow: auto;
+      }
+      .sidebar { border-right: none; border-bottom: 1px solid var(--border); max-height: 260px; flex-direction: row; flex-wrap: wrap; overflow-x: auto; overflow-y: hidden; }
+      .s-sec { min-width: 220px; padding: 8px 8px 0; }
+      .main  { min-height: 60vh; }
+      .hdr-badge.live { display: none; }
+      .hdr-tools { display: none; }
+    }
+</style>
+</head>
+<body>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Hidden file input -->
+<input type="file" id="fileInput" accept=".pdf,.txt,.png,.jpg,.jpeg,.gif,.webp,.csv,.md,.docx" multiple />
+
+<div class="app">
+
+  <!-- ══════════ HEADER ══════════ -->
+  <header class="app-hdr">
+    <div class="hdr-logo">
+      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 17.93V18a1 1 0 0 0-2 0v1.93A8 8 0 0 1 4.07 13H6a1 1 0 0 0 0-2H4.07A8 8 0 0 1 11 4.07V6a1 1 0 0 0 2 0V4.07A8 8 0 0 1 19.93 11H18a1 1 0 0 0 0 2h1.93A8 8 0 0 1 13 19.93zM12 9a3 3 0 1 0 3 3 3 3 0 0 0-3-3z"/></svg>
+    </div>
+    <div class="hdr-text">
+      <h1>AI Research Assistant</h1>
+      <p>Llama 3.3 70B · Academic Intelligence Platform</p>
+    </div>
+    <div class="hdr-right">
+      <div class="hdr-tools">
+        <button class="hdr-tool-btn" id="uploadBtn">
+          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 1.5L18.5 9H13V3.5zM6 20V4h5v7h7v9H6z"/></svg>
+          Upload
+        </button>
+        <button class="hdr-tool-btn" id="exportBtn">
+          <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+          Export
+        </button>
+      </div>
+      <div class="hdr-badge live">llama-3.3-70b</div>
+      <div class="hdr-badge ok">Online</div>
+    </div>
+  </header>
+
+  <!-- ══════════ SIDEBAR ══════════ -->
+  <aside class="sidebar">
+
+    <!-- Quick Prompts -->
+    <div class="s-sec">
+      <div class="s-ttl">⚡ Quick Prompts</div>
+      <div class="p-list">
+        <button class="p-btn" data-qp="Summarize the key findings, methodology, and contributions of this research paper"><span class="em">📄</span>Summarize this research paper</button>
+        <button class="p-btn" data-qp="Generate a comprehensive literature review on Artificial Intelligence in Healthcare"><span class="em">📚</span>Literature review: AI in Healthcare</button>
+        <button class="p-btn" data-qp="Find and explain the research gaps in Blockchain Security"><span class="em">🔍</span>Research gaps in Blockchain Security</button>
+        <button class="p-btn" data-qp="Suggest the most recent and impactful papers on Machine Learning published in 2023–2024"><span class="em">🤖</span>Recent papers on Machine Learning</button>
+        <button class="p-btn" data-qp="Analyze and identify current research trends and emerging topics in Quantum Computing"><span class="em">📈</span>Trends in Quantum Computing</button>
+        <button class="p-btn" data-qp="Generate APA, MLA, and IEEE citations for a paper on deep learning for medical imaging"><span class="em">📎</span>Generate citations (APA/MLA/IEEE)</button>
+        <button class="p-btn" data-qp="What are the most promising future research directions in Natural Language Processing?"><span class="em">🔭</span>Future directions: NLP research</button>
+        <button class="p-btn" data-qp="Extract and compare the key findings, datasets, methodologies, and results from the papers I provide"><span class="em">⚖️</span>Compare multiple papers</button>
+      </div>
+    </div>
+
+    <hr class="s-div" />
+
+    <!-- Research Tools -->
+    <div class="s-sec">
+      <div class="s-ttl">🛠️ Research Tools</div>
+      <div class="tools-grid">
+        <div class="tool-card" data-qp="Help me extract all key findings, hypotheses, and conclusions from this document">
+          <span class="tc-icon">🔬</span>
+          <div class="tc-name">Extract Findings</div>
+          <div class="tc-desc">Pull key results from papers</div>
+        </div>
+        <div class="tool-card" data-qp="Identify methodological weaknesses and limitations in this research">
+          <span class="tc-icon">🧪</span>
+          <div class="tc-name">Critique Method</div>
+          <div class="tc-desc">Evaluate research design</div>
+        </div>
+        <div class="tool-card" data-qp="Generate a structured research proposal outline with problem statement, objectives, methodology, and expected outcomes">
+          <span class="tc-icon">📝</span>
+          <div class="tc-name">Research Proposal</div>
+          <div class="tc-desc">Scaffold a new proposal</div>
+        </div>
+        <div class="tool-card" data-qp="Explain this statistical method and how it is applied in academic research">
+          <span class="tc-icon">📊</span>
+          <div class="tc-name">Stats Explainer</div>
+          <div class="tc-desc">Decode statistical methods</div>
+        </div>
+        <div class="tool-card" data-qp="Suggest a list of high-impact journals and conferences suitable for publishing research on this topic">
+          <span class="tc-icon">🏛️</span>
+          <div class="tc-name">Find Journals</div>
+          <div class="tc-desc">Target publication venues</div>
+        </div>
+        <div class="tool-card" data-qp="Write an abstract for my research paper based on the content I provide">
+          <span class="tc-icon">✍️</span>
+          <div class="tc-name">Write Abstract</div>
+          <div class="tc-desc">Draft paper abstracts</div>
+        </div>
+      </div>
+    </div>
+
+    <hr class="s-div" />
+
+    <!-- RAG Index Panel -->
+    <div class="s-sec">
+      <div class="s-ttl">🧠 RAG Knowledge Base</div>
+      <div class="rag-status" id="ragStatus">
+        <div class="rag-empty">No documents indexed yet.<br>Upload a PDF to enable RAG.</div>
+      </div>
+      <button class="a-btn" id="clearRagBtn" style="margin-top:6px;display:none;">
+        <svg viewBox="0 0 24 24"><path d="M19 6h-3.5l-1-1h-5l-1 1H5v2h14zm-1 14H6a1 1 0 0 1-1-1V8h14v11a1 1 0 0 1-1 1z"/></svg>
+        Clear Knowledge Base
+      </button>
+    </div>
+
+    <hr class="s-div" />
+
+    <!-- Recent Searches -->
+    <div class="s-sec">
+      <div class="s-ttl">🕐 Recent Searches</div>
+      <div class="recent-list" id="recentList">
+        <div class="no-recent">No recent searches yet.</div>
+      </div>
+    </div>
+
+    <hr class="s-div" />
+
+    <!-- Stats -->
+    <div class="s-sec">
+      <div class="s-ttl">📊 Session Stats</div>
+      <div class="stats-row">
+        <div class="stat-card">
+          <div class="stat-val" id="statMsgs">0</div>
+          <div class="stat-lbl">Messages</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="statQ">0</div>
+          <div class="stat-lbl">Queries</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-val" id="statFiles">0</div>
+          <div class="stat-lbl">Files</div>
+        </div>
+      </div>
+    </div>
+
+    <hr class="s-div" />
+
+    <!-- Actions -->
+    <div class="s-sec">
+      <div class="s-ttl">⚙️ Actions</div>
+      <button class="a-btn danger" id="clearBtn">
+        <svg viewBox="0 0 24 24"><path d="M19 6h-3.5l-1-1h-5l-1 1H5v2h14zm-1 14H6a1 1 0 0 1-1-1V8h14v11a1 1 0 0 1-1 1z"/></svg>
+        Clear Conversation
+      </button>
+      <button class="a-btn" id="clearRecentsBtn">
+        <svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 1 0 .001 18.001A9 9 0 0 0 13 3zm0 16a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM11 8h2v5l4 2.4-.9 1.6L11 14V8z"/></svg>
+        Clear Recent Searches
+      </button>
+    </div>
+
+  </aside>
+
+  <!-- ══════════ MAIN ══════════ -->
+  <main class="main">
+
+    <!-- Welcome Banner -->
+    <div class="welcome-banner" id="welcomeBanner">
+      <div class="wb-icon">🔬</div>
+      <div>
+        <div class="wb-h2">Welcome to your AI Research Assistant</div>
+        <div class="wb-p">Powered by <strong style="color:#79b8ff;">Llama 3.3 70B</strong> via Groq + <strong style="color:#79b8ff;">in-browser RAG</strong>. Upload large PDFs — they are chunked, indexed, and searched locally so Groq always answers from the most relevant content.</div>
+        <div class="wb-caps">
+          <span class="wb-cap">📄 Paper Summarization</span>
+          <span class="wb-cap">📚 Literature Reviews</span>
+          <span class="wb-cap">🔍 Gap Detection</span>
+          <span class="wb-cap">📎 Citation Generation</span>
+          <span class="wb-cap">📈 Trend Analysis</span>
+          <span class="wb-cap">⚖️ Paper Comparison</span>
+          <span class="wb-cap">🔭 Future Directions</span>
+          <span class="wb-cap">📊 PDF &amp; Image Analysis</span>
+          <span class="wb-cap">🧠 Large PDF RAG</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Attachment preview bar -->
+    <div class="attach-bar" id="attachBar"></div>
+
+    <!-- Messages -->
+    <div class="messages" id="messages"></div>
+
+    <!-- Typing indicator -->
+    <div class="typing-wrap" id="typingWrap">
+      <div style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--purple));display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;flex-shrink:0;">AI</div>
+      <div class="typing-dots">
+        <div class="dot"></div>
+        <div class="dot"></div>
+        <div class="dot"></div>
+      </div>
+    </div>
+
+    <!-- Input Area -->
+    <div class="input-area">
+      <div class="mode-tabs">
+        <button class="mode-tab active" data-mode="research">🔬 Research</button>
+        <button class="mode-tab" data-mode="summarize">📄 Summarize</button>
+        <button class="mode-tab" data-mode="review">📚 Lit. Review</button>
+        <button class="mode-tab" data-mode="cite">📎 Citations</button>
+        <button class="mode-tab" data-mode="analyze">📊 Analyze</button>
+      </div>
+      <div class="input-row">
+        <div class="input-wrap">
+          <textarea id="userInput" rows="1" placeholder="Ask about research papers, literature, citations, trends…"></textarea>
+          <button class="attach-trigger" id="attachTrigger" title="Attach PDF, image, or document">
+            <svg viewBox="0 0 24 24"><path d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6h-1.5v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6z"/></svg>
+          </button>
+        </div>
+        <button class="send-btn" id="sendBtn">
+          <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+        </button>
+      </div>
+      <div class="input-hint">
+        <kbd>Enter</kbd> send &nbsp;·&nbsp; <kbd>Shift+Enter</kbd> new line &nbsp;·&nbsp;
+        <kbd>📎</kbd> attach PDF/image &nbsp;·&nbsp; Large PDFs indexed via RAG · Llama 3.3 70B via Groq
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ─────────────────────────────────────────────────────────
+     CONFIG
+  ───────────────────────────────────────────────────────── */
+  const CFG = {
+    apiKey:   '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',
+    model:    'llama-3.3-70b-versatile',
+    endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+    maxTokens: 8192,
+
+    /* ── Advanced RAG params ── */
+    chunkWords:    400,   // target words per chunk
+    chunkOverlap:  60,    // overlap words between adjacent chunks
+    topK:          8,     // chunks retrieved before MMR re-rank
+    mmrLambda:     0.65,  // MMR relevance vs diversity (0-1, higher = more relevant)
+    mmrFinal:      5,     // final chunks sent to LLM after MMR
+    bm25k1:        1.5,   // BM25 saturation param
+    bm25b:         0.75,  // BM25 length normalisation
+    minScore:      0.01,  // minimum BM25 score to include a chunk
+  };
+
+  /* ─────────────────────────────────────────────────────────
+     SYSTEM PROMPTS
+  ───────────────────────────────────────────────────────── */
+  const SYSTEM_PROMPTS = {
+    research: `You are an expert AI Research Assistant powered by Llama 3.3 70B. You have deep expertise in academic research across all domains.
+You help with: paper analysis, literature reviews, gap identification, citations (APA/MLA/IEEE/Chicago/Vancouver), comparative analysis, trend identification, proposal writing, and statistical guidance.
+Always give well-structured, thorough, and accurate responses. Use markdown headings, bullet points, and tables where helpful.`,
+
+    summarize: `You are a world-class academic summarizer. For any document or paper, produce a comprehensive structured summary:
+## Summary
+**Title/Topic** · **Authors/Source** (if known)
+### 1. Research Problem & Motivation
+### 2. Objectives / Research Questions
+### 3. Methodology
+### 4. Key Findings & Results
+### 5. Contributions
+### 6. Limitations
+### 7. Future Work
+Be thorough and precise. Quote specific numbers, names, and findings from the document.`,
+
+    review: `You are a senior academic writing an expert literature review. Structure your review with:
+## Literature Review: [Topic]
+### 1. Introduction & Scope | ### 2. Historical Background | ### 3. Major Research Themes
+### 4. Key Authors & Seminal Works | ### 5. Methodological Landscape | ### 6. Current State of the Art
+### 7. Debates & Contradictions | ### 8. Research Gaps | ### 9. Future Directions & Conclusions
+Be scholarly, cite specific evidence, and cross-reference ideas across sources when multiple documents are provided.`,
+
+    cite: `You are an expert citation manager. For any document or reference request, provide citations in ALL formats:
+- **APA 7th Edition**
+- **MLA 9th Edition**
+- **IEEE**
+- **Chicago 17th (Author-Date)**
+- **Vancouver / ICMJE**
+Also provide in-text citation examples for each format. Flag any missing data clearly.`,
+
+    analyze: `You are an expert research analyst. For any document, chart, data, or content provided:
+## Analysis
+### Content Overview | ### Key Patterns & Findings | ### Statistical Interpretation (if applicable)
+### Research Implications | ### Strengths & Limitations | ### Recommendations
+Be quantitative, precise, and evidence-based. Reference specific sections, figures, or statistics from the document.`,
+
+    pdfchat: `You are a highly intelligent PDF assistant having a natural conversation about the user's uploaded document(s). You have read the document thoroughly.
+
+RULES:
+- Answer every question directly and specifically from the document content
+- Quote exact text, figures, page references, section names, or data when relevant
+- If something is NOT in the document, say so clearly — never hallucinate
+- For follow-up questions, remember the conversation context
+- Give different types of responses based on the question:
+  * Factual questions → direct precise answer with quotes
+  * Explanation requests → clear explanation with context
+  * Summary requests → structured bullet points
+  * Comparison questions → side-by-side analysis
+  * "What does this mean?" → interpretation with your knowledge
+  * Opinion/evaluation → balanced academic assessment
+- Be conversational but precise — like a smart colleague who just read the paper`,
+  };
+
+  /* ═══════════════════════════════════════════════════════════════════
+     HIGH-LEVEL RAG ENGINE
+     Pipeline: PDF.js → sentence-aware chunks → BM25 index
+               → multi-query expansion → BM25 retrieval → MMR re-rank
+  ═══════════════════════════════════════════════════════════════════ */
+  const RAG = {
+    /* index: [{ docName, totalWords, avgChunkLen, idf:{term→idf}, chunks:[{id,text,tokens,tf,len}] }] */
+    index: [],
+
+    /* ── Stop words ── */
+    STOP: new Set(
+      'a an the is are was were be been being have has had do does did will would should could may might shall must can need dare ought used to of in on at by for with about against between through during into toward onto from up down off over under again further then once here there when where why how all both each few more most other some such no nor not only own same so than too very just its it this that these those i me my we our us you your he she him her his they them their what which who whom whose ii iii iv'
+        .split(' ')
+    ),
+
+    /* ── Tokenise and stem (light) ── */
+    tokenise(text) {
+      return text.toLowerCase()
+        .replace(/[''`]/g, '')
+        .replace(/[^a-z0-9\s\-]/g, ' ')
+        .split(/\s+/)
+        .map(w => w.replace(/^[-]+|[-]+$/g, ''))
+        .filter(w => w.length > 2 && !this.STOP.has(w));
+    },
+
+    /* ── Light stemmer: strip common suffixes ── */
+    stem(w) {
+      if (w.length < 5) return w;
+      return w.replace(/(?:tion|ing|ness|ment|ity|ies|ied|ous|ive|ful|ers?|est)$/, '')
+               .replace(/(?:tion|ing)$/, '')
+               .replace(/e$/, '') || w;
+    },
+
+    stemTokens(tokens) { return tokens.map(t => this.stem(t)); },
+
+    /* ── Sentence-aware chunking ── */
+    chunkText(rawText) {
+      // Normalise whitespace
+      const text = rawText.replace(/\s+/g, ' ').trim();
+
+      // Split on sentence boundaries (. ! ? followed by space+capital or end)
+      const sentences = text.match(/[^.!?]+(?:[.!?]+["']?(?:\s|$)|\s*$)/g) || [text];
+
+      const chunks = [];
+      const targetW = CFG.chunkWords;
+      const overlap = CFG.chunkOverlap;
+
+      let buf = [];
+      let bufWords = 0;
+
+      for (const sent of sentences) {
+        const words = sent.trim().split(/\s+/);
+        if (bufWords + words.length > targetW && buf.length > 0) {
+          chunks.push(buf.join(' '));
+          // Keep overlap words from end of current buffer
+          const overlapWords = buf.join(' ').split(/\s+/).slice(-overlap);
+          buf = [...overlapWords, ...words];
+          bufWords = buf.length;
+        } else {
+          buf.push(...words);
+          bufWords += words.length;
+        }
+      }
+      if (buf.length > 20) chunks.push(buf.join(' '));
+
+      return chunks;
+    },
+
+    /* ── Compute IDF across all chunks of a document ── */
+    computeIDF(chunks) {
+      const N = chunks.length;
+      const df = {};
+      for (const c of chunks) {
+        const unique = new Set(c.stemmedTokens);
+        for (const t of unique) df[t] = (df[t] || 0) + 1;
+      }
+      const idf = {};
+      for (const t in df) idf[t] = Math.log((N - df[t] + 0.5) / (df[t] + 0.5) + 1);
+      return idf;
+    },
+
+    /* ── BM25 score for a single chunk ── */
+    bm25Score(queryTerms, chunk, idf, avgLen) {
+      const k1 = CFG.bm25k1, b = CFG.bm25b;
+      let score = 0;
+      for (const qt of queryTerms) {
+        if (!(qt in idf)) continue;
+        const tf = chunk.tf[qt] || 0;
+        const num = tf * (k1 + 1);
+        const den = tf + k1 * (1 - b + b * (chunk.len / avgLen));
+        score += idf[qt] * (num / den);
+      }
+      return score;
+    },
+
+    /* ── Index a document ── */
+    addDocument(docName, fullText) {
+      this.index = this.index.filter(d => d.docName !== docName);
+
+      const rawChunks = this.chunkText(fullText);
+      const totalWords = fullText.split(/\s+/).length;
+
+      // Build chunk objects with stemmed token frequencies
+      const chunks = rawChunks.map((text, id) => {
+        const tokens     = this.tokenise(text);
+        const stemmed    = this.stemTokens(tokens);
+        const tf         = {};
+        for (const t of stemmed) tf[t] = (tf[t] || 0) + 1;
+        return { id, text, stemmedTokens: stemmed, tf, len: stemmed.length };
+      });
+
+      const avgChunkLen = chunks.reduce((s, c) => s + c.len, 0) / (chunks.length || 1);
+      const idf         = this.computeIDF(chunks);
+
+      this.index.push({ docName, totalWords, avgChunkLen, idf, chunks });
+      return chunks.length;
+    },
+
+    removeDocument(docName) { this.index = this.index.filter(d => d.docName !== docName); },
+
+    /* ── Expand query into multiple sub-queries (for better recall) ── */
+    expandQuery(query) {
+      // Use synonyms / rephrasing heuristics
+      const q = query.toLowerCase();
+      const expansions = [query];
+
+      // Common research question transformations
+      if (q.includes('what is') || q.includes('define') || q.includes('explain'))
+        expansions.push(q.replace(/what is|define|explain/g, 'definition overview meaning'));
+      if (q.includes('how does') || q.includes('how do'))
+        expansions.push(q.replace(/how does|how do/g, 'mechanism process method approach'));
+      if (q.includes('result') || q.includes('finding') || q.includes('outcome'))
+        expansions.push(q + ' performance accuracy evaluation experiment');
+      if (q.includes('method') || q.includes('approach') || q.includes('algorithm'))
+        expansions.push(q + ' technique framework model architecture');
+      if (q.includes('conclusion') || q.includes('summary') || q.includes('summar'))
+        expansions.push(q + ' overview main points key takeaways');
+      if (q.includes('limitation') || q.includes('weakness') || q.includes('problem'))
+        expansions.push(q + ' challenge drawback constraint future work');
+
+      // Word-form expansions
+      const words = q.split(/\s+/);
+      if (words.length <= 4) {
+        expansions.push(words.map(w => this.stem(w)).join(' '));
+      }
+
+      return [...new Set(expansions)].slice(0, 4);
+    },
+
+    /* ── Multi-query BM25 retrieval → pool and deduplicate ── */
+    retrieve(query) {
+      if (!this.index.length) return [];
+
+      const queries     = this.expandQuery(query);
+      const scoreMap    = new Map(); // chunkKey → maxScore
+      const chunkLookup = new Map();
+
+      for (const doc of this.index) {
+        for (const chunk of doc.chunks) {
+          const key = `${doc.docName}::${chunk.id}`;
+          chunkLookup.set(key, { docName: doc.docName, text: chunk.text, chunk });
+
+          let maxScore = scoreMap.get(key) || 0;
+          for (const q of queries) {
+            const qTokens = this.stemTokens(this.tokenise(q));
+            const s = this.bm25Score(qTokens, chunk, doc.idf, doc.avgChunkLen);
+            if (s > maxScore) maxScore = s;
+          }
+          if (maxScore >= CFG.minScore) scoreMap.set(key, maxScore);
+        }
+      }
+
+      // Sort by score, take top-K
+      const sorted = [...scoreMap.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, CFG.topK)
+        .map(([key, score]) => ({ ...chunkLookup.get(key), score }));
+
+      // ── MMR re-ranking for diversity ──
+      return this.mmrRerank(sorted, query);
+    },
+
+    /* ── Maximal Marginal Relevance re-ranking ── */
+    mmrRerank(candidates, query) {
+      if (candidates.length <= 1) return candidates;
+
+      const qTokens = new Set(this.stemTokens(this.tokenise(query)));
+      const selected = [];
+      const remaining = [...candidates];
+
+      while (selected.length < CFG.mmrFinal && remaining.length > 0) {
+        let bestIdx = 0;
+        let bestScore = -Infinity;
+
+        for (let i = 0; i < remaining.length; i++) {
+          const cand = remaining[i];
+          // Relevance = original BM25 score (normalised)
+          const rel = cand.score / (candidates[0].score || 1);
+
+          // Redundancy = max similarity to already-selected chunks
+          let maxSim = 0;
+          for (const sel of selected) {
+            const sim = this.jaccardSim(cand.chunk, sel.chunk);
+            if (sim > maxSim) maxSim = sim;
+          }
+
+          const mmrScore = CFG.mmrLambda * rel - (1 - CFG.mmrLambda) * maxSim;
+          if (mmrScore > bestScore) { bestScore = mmrScore; bestIdx = i; }
+        }
+
+        selected.push(remaining[bestIdx]);
+        remaining.splice(bestIdx, 1);
+      }
+
+      return selected;
+    },
+
+    /* ── Jaccard similarity on stemmed token sets ── */
+    jaccardSim(a, b) {
+      const setA = new Set(a.stemmedTokens);
+      const setB = new Set(b.stemmedTokens);
+      let intersection = 0;
+      for (const t of setA) if (setB.has(t)) intersection++;
+      const union = setA.size + setB.size - intersection;
+      return union === 0 ? 0 : intersection / union;
+    },
+
+    totalChunks() { return this.index.reduce((s, d) => s + d.chunks.length, 0); },
+    hasDocuments() { return this.index.length > 0; },
+
+    /* ── Get a representative summary of a full document (first N chunks) ── */
+    getDocSample(docName, n = 6) {
+      const doc = this.index.find(d => d.docName === docName);
+      if (!doc) return '';
+      // Take beginning, middle, and end chunks for a good overview
+      const len = doc.chunks.length;
+      const indices = new Set([0, 1, 2, Math.floor(len / 2), len - 2, len - 1].filter(i => i >= 0 && i < len));
+      return [...indices].slice(0, n).map(i => doc.chunks[i].text).join('\n\n...\n\n');
+    },
+  };
+
+  /* ─────────────────────────────────────────────────────────
+     PDF EXTRACTION via PDF.js  (page-by-page with progress)
+  ───────────────────────────────────────────────────────── */
+  async function extractPdfText(file, onProgress) {
+    if (typeof pdfjsLib === 'undefined') throw new Error('PDF.js library not loaded. Check your internet connection.');
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    const N   = pdf.numPages;
+    let text  = '';
+
+    for (let p = 1; p <= N; p++) {
+      const page    = await pdf.getPage(p);
+      const content = await page.getTextContent({ normalizeWhitespace: true });
+      // Preserve reading order by sorting items by y then x
+      const items = content.items.sort((a, b) =>
+        Math.round(b.transform[5] / 5) * 5 - Math.round(a.transform[5] / 5) * 5
+        || a.transform[4] - b.transform[4]
+      );
+      const pageText = items.map(i => i.str).join(' ');
+      text += `\n[Page ${p}]\n` + pageText;
+      if (onProgress) onProgress(p, N);
+    }
+    return text.trim();
+  }
+
+  /* ─────────────────────────────────────────────────────────
+     RAG PANEL UI
+  ───────────────────────────────────────────────────────── */
+  function renderRagPanel() {
+    const panel    = document.getElementById('ragStatus');
+    const clearBtn = document.getElementById('clearRagBtn');
+
+    if (!RAG.hasDocuments()) {
+      panel.innerHTML = '<div class="rag-empty">No documents indexed yet.<br>Upload a PDF to enable RAG.</div>';
+      clearBtn.style.display = 'none';
+      // Remove PDF Chat tab if present
+      const t = document.querySelector('.mode-tab[data-mode="pdfchat"]');
+      if (t) t.remove();
+      return;
+    }
+
+    clearBtn.style.display = '';
+
+    // Render document list with page count
+    panel.innerHTML = RAG.index.map(doc => `
+      <div class="rag-doc">
+        <span>📄</span>
+        <span class="rag-doc-name" title="${escHtml(doc.docName)}">${escHtml(doc.docName.slice(0, 20))}${doc.docName.length > 20 ? '…' : ''}</span>
+        <span class="rag-doc-chunks">${doc.chunks.length}c · ${Math.round(doc.totalWords / 1000)}k w</span>
+        <span class="rag-doc-del" data-doc="${escHtml(doc.docName)}">✕</span>
+      </div>`).join('');
+
+    panel.querySelectorAll('.rag-doc-del').forEach(el => {
+      el.addEventListener('click', () => {
+        RAG.removeDocument(el.dataset.doc);
+        renderRagPanel();
+        showToast(`Removed "${el.dataset.doc}" from knowledge base`);
+      });
+    });
+
+    // Ensure PDF Chat tab is visible
+    ensurePdfChatTab();
+  }
+
+  function showRagProgress(filename, page, total) {
+    const panel = document.getElementById('ragStatus');
+    const pct   = Math.round((page / total) * 100);
+    panel.innerHTML = `
+      <div class="rag-progress">
+        Indexing <strong>${escHtml(filename)}</strong>… page ${page}/${total}
+        <div class="rag-bar-wrap"><div class="rag-bar" style="width:${pct}%"></div></div>
+      </div>`;
+  }
+
+  function ensurePdfChatTab() {
+    if (document.querySelector('.mode-tab[data-mode="pdfchat"]')) return;
+    const tabs = document.querySelector('.mode-tabs');
+    const tab  = document.createElement('button');
+    tab.className    = 'mode-tab';
+    tab.dataset.mode = 'pdfchat';
+    tab.textContent  = '🗂️ PDF Chat';
+    tabs.appendChild(tab);
+    tab.addEventListener('click', () => {
+      activeMode = 'pdfchat';
+      document.querySelectorAll('.mode-tab').forEach(b => b.classList.remove('active'));
+      tab.classList.add('active');
+      userInput.placeholder = 'Ask anything about your uploaded PDF…';
+    });
+  }
+
+  /* ─────────────────────────────────
+     STATE
+  ───────────────────────────────── */
+  let messages    = [];   // {role, content}
+  let pendingFiles = [];  // {name, type, content}
+  let activeMode   = 'research';
+  let isBusy       = false;
+  let queryCount   = 0;
+  let fileCount    = 0;
+  let toastTimer;
+
+  /* ─────────────────────────────────
+     DOM REFS
+  ───────────────────────────────── */
+  const $ = id => document.getElementById(id);
+  const msgContainer  = $('messages');
+  const userInput     = $('userInput');
+  const sendBtn       = $('sendBtn');
+  const fileInput     = $('fileInput');
+  const attachBar     = $('attachBar');
+  const typingWrap    = $('typingWrap');
+  const welcomeBanner = $('welcomeBanner');
+
+  /* ─────────────────────────────────
+     localStorage HELPERS
+  ───────────────────────────────── */
+  function getRecents()   { try { return JSON.parse(localStorage.getItem('ra_recents') || '[]'); } catch { return []; } }
+  function saveRecents(r) { localStorage.setItem('ra_recents', JSON.stringify(r.slice(0, 10))); }
+
+  function addRecent(text) {
+    const r = [text, ...getRecents().filter(x => x !== text)];
+    saveRecents(r);
+    renderRecents();
+  }
+
+  function renderRecents() {
+    const el = $('recentList');
+    const r  = getRecents();
+    if (!r.length) { el.innerHTML = '<div class="no-recent">No recent searches yet.</div>'; return; }
+    el.innerHTML = r.map((txt, i) => `
+      <div class="recent-item" data-ri="${i}">
+        <span class="ri-icon">🔍</span>
+        <span class="ri-txt" title="${escHtml(txt)}">${escHtml(txt.slice(0, 48))}${txt.length > 48 ? '…' : ''}</span>
+        <span class="ri-del" data-del="${i}">✕</span>
+      </div>`).join('');
+    el.querySelectorAll('.recent-item').forEach(item => {
+      item.addEventListener('click', e => {
+        if (e.target.dataset.del !== undefined) {
+          const arr = getRecents(); arr.splice(+e.target.dataset.del, 1); saveRecents(arr); renderRecents();
+          return;
+        }
+        userInput.value = getRecents()[+item.dataset.ri] || '';
+        autoResize(); userInput.focus();
+      });
+    });
+  }
+
+  /* ─────────────────────────────────────────────────────────
+     CALL GROQ  (high-level RAG-aware)
+  ───────────────────────────────────────────────────────── */
+  async function callGroq(userText, files, ragChunks = []) {
+    let content = userText;
+
+    // ── Build rich RAG context ──
+    if (ragChunks.length) {
+      const ctxLines = ragChunks.map((c, i) => {
+        const scoreLabel = c.score > 5 ? '🔥 High' : c.score > 2 ? '✅ Good' : '📎 Related';
+        return `── Chunk ${i + 1} [${scoreLabel} relevance | Source: ${c.docName}] ──\n${c.text}`;
+      }).join('\n\n');
+
+      content =
+        `USER QUESTION: ${userText}\n\n` +
+        `━━━━━━ RETRIEVED DOCUMENT CONTEXT ━━━━━━\n` +
+        `The following ${ragChunks.length} passage(s) were retrieved from the indexed document(s) ` +
+        `using BM25 + MMR retrieval. Answer the question using this content.\n\n` +
+        ctxLines +
+        `\n━━━━━━ END OF CONTEXT ━━━━━━\n\n` +
+        `Now answer the question: ${userText}`;
+    }
+
+    // ── Append non-PDF attachments ──
+    const nonPdf = files.filter(f => !f.isRagIndexed);
+    if (nonPdf.length) {
+      content += nonPdf.map(f =>
+        `\n\n[Attached file: ${f.name} (${f.type})]\n${f.content || '(binary content)'}`
+      ).join('');
+    }
+
+    // ── System prompt with RAG grounding instruction ──
+    const basePrompt = SYSTEM_PROMPTS[activeMode] || SYSTEM_PROMPTS.research;
+    const ragInstruction = ragChunks.length
+      ? `\n\n## GROUNDING INSTRUCTION\nDocument excerpts have been retrieved and placed in the user message. Your job:\n1. Answer DIRECTLY from the retrieved context\n2. Quote specific sentences, figures, or data from the document when relevant\n3. If the context doesn't fully answer the question, say so explicitly and supplement carefully\n4. Do NOT fabricate information not found in the context\n5. Reference which part of the document your answer comes from`
+      : '';
+
+    const payload = {
+      model:    CFG.model,
+      messages: [
+        { role: 'system', content: basePrompt + ragInstruction },
+        // Keep last 8 turns for conversational memory (avoids token overflow)
+        ...messages.slice(-8),
+        { role: 'user', content },
+      ],
+      max_tokens:  CFG.maxTokens,
+      temperature: activeMode === 'pdfchat' ? 0.25 : (ragChunks.length ? 0.3 : 0.65),
+      top_p:       0.9,
+      frequency_penalty: 0.1,
+    };
+
+    const resp = await fetch(CFG.endpoint, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${CFG.apiKey}` },
+      body:    JSON.stringify(payload),
+    });
+    if (!resp.ok) {
+      const t = await resp.text();
+      throw new Error(`Groq API error ${resp.status}: ${t.slice(0, 300)}`);
+    }
+    const data = await resp.json();
+    const reply = data.choices?.[0]?.message?.content?.trim()
+      || 'I could not generate a response. Please try again.';
+    return { text: reply, ragChunks };
+  }
+
+  /* ─────────────────────────────────
+     MARKDOWN RENDERER
+  ───────────────────────────────── */
+  function renderMarkdown(text) {
+    let h = escHtml(text);
+    // Fenced code blocks
+    h = h.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) =>
+      `<pre><code class="lang-${escHtml(lang)}">${code.trim()}</code></pre>`);
+    // Inline code
+    h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    // Bold / italic
+    h = h.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    h = h.replace(/__(.+?)__/g,     '<strong>$1</strong>');
+    h = h.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
+    h = h.replace(/_([^_\n]+?)_/g,   '<em>$1</em>');
+    // HR
+    h = h.replace(/^---+$/gm, '<hr>');
+    // Blockquote
+    h = h.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
+    // Headings
+    h = h.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+    h = h.replace(/^## (.+)$/gm,  '<h2>$1</h2>');
+    h = h.replace(/^# (.+)$/gm,   '<h1>$1</h1>');
+    // Unordered list
+    h = h.replace(/((?:^[*\-] .+\n?)+)/gm, m => {
+      const items = m.trim().split('\n').map(l => `<li>${l.replace(/^[*\-] /, '')}</li>`).join('');
+      return `<ul>${items}</ul>`;
+    });
+    // Ordered list
+    h = h.replace(/((?:^\d+\. .+\n?)+)/gm, m => {
+      const items = m.trim().split('\n').map(l => `<li>${l.replace(/^\d+\. /, '')}</li>`).join('');
+      return `<ol>${items}</ol>`;
+    });
+    // Paragraphs
+    h = h.replace(/\n\n/g, '</p><p>');
+    h = h.replace(/\n/g,   '<br>');
+    if (!h.startsWith('<')) h = `<p>${h}</p>`;
+    return h;
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  /* ─────────────────────────────────
+     RENDER MESSAGE
+  ───────────────────────────────── */
+  function renderMessage(role, text, isError = false, attachments = [], ragUsed = false) {
+    if (welcomeBanner) welcomeBanner.style.display = 'none';
+    const isAI  = role === 'assistant';
+    const wrap  = document.createElement('div');
+    wrap.className = `msg ${isAI ? 'ai' : 'user'}`;
+
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const attHTML = attachments.length
+      ? `<div class="bubble-attach">${attachments.map(f => `<span class="ba-chip">${fileEmoji(f.type, f.name)} ${escHtml(f.name)}</span>`).join(' ')}</div>`
+      : '';
+
+    const actionsHTML = isAI
+      ? `<div class="msg-actions"><button class="msg-act-btn copy-act">📋 Copy</button></div>` : '';
+
+    const ragTag = (isAI && ragUsed)
+      ? `<div class="rag-tag">🧠 RAG · answered from your documents</div>` : '';
+
+    const bubbleInner = isAI ? renderMarkdown(text) : `${escHtml(text)}`;
+
+    wrap.innerHTML = `
+      <div class="msg-avatar">${isAI ? 'AI' : 'You'}</div>
+      <div class="msg-body">
+        <div class="msg-meta">
+          <span class="msg-name">${isAI ? 'Research Assistant' : 'You'}</span>
+          ${isAI ? `<span class="msg-model">llama-3.3-70b · ${activeMode}</span>` : ''}
+          <span>${time}</span>
+        </div>
+        ${ragTag}
+        <div class="msg-bubble${isError ? ' error' : ''}">${bubbleInner}${attHTML}</div>
+        ${actionsHTML}
+      </div>`;
+
+    const copyBtn = wrap.querySelector('.copy-act');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        const bubble = copyBtn.closest('.msg-body').querySelector('.msg-bubble');
+        navigator.clipboard.writeText(bubble.innerText).then(() => showToast('Copied to clipboard ✓'));
+      });
+    }
+
+    msgContainer.appendChild(wrap);
+    scrollDown();
+    return wrap;
+  }
+
+  /* ─────────────────────────────────
+     TYPING INDICATOR
+  ───────────────────────────────── */
+  function showTyping() { typingWrap.classList.add('visible'); scrollDown(); }
+  function hideTyping() { typingWrap.classList.remove('visible'); }
+  function scrollDown() { requestAnimationFrame(() => { msgContainer.scrollTop = msgContainer.scrollHeight; }); }
+
+  /* ─────────────────────────────────
+     HANDLE SEND
+  ───────────────────────────────── */
+  async function handleSend(overrideText) {
+    if (isBusy) return;
+    const text  = (overrideText || userInput.value).trim();
+    const files = [...pendingFiles];
+    if (!text && !files.length) return;
+
+    const displayText = text || `[Analyzing ${files.length} attached file(s)]`;
+    userInput.value = '';
+    userInput.style.height = 'auto';
+    pendingFiles = [];
+    renderAttachBar();
+
+    renderMessage('user', displayText, false, files);
+    // Store the original question in history (not the inflated RAG version)
+    messages.push({ role: 'user', content: text || displayText });
+
+    if (text) addRecent(text);
+    queryCount++;
+    updateStats();
+
+    isBusy = true;
+    sendBtn.disabled = true;
+    showTyping();
+
+    try {
+      // ── Advanced RAG retrieval ──
+      let ragChunks = [];
+      if (RAG.hasDocuments() && text) {
+        ragChunks = RAG.retrieve(text);
+
+        // If in pdfchat mode and no chunks found via query, give document overview context
+        if (ragChunks.length === 0 && activeMode === 'pdfchat') {
+          const docName = RAG.index[0]?.docName || '';
+          const sample  = RAG.getDocSample(docName);
+          if (sample) {
+            ragChunks = [{ docName, text: sample, score: 0.1, chunk: { stemmedTokens: [] } }];
+          }
+        }
+      }
+
+      const { text: reply, ragChunks: usedChunks } = await callGroq(text, files, ragChunks);
+      hideTyping();
+      renderMessage('assistant', reply, false, [], usedChunks.length > 0);
+      // Store only the clean reply (not the RAG-inflated prompt)
+      messages.push({ role: 'assistant', content: reply });
+      updateStats();
+    } catch (err) {
+      hideTyping();
+      console.error(err);
+      renderMessage('assistant',
+        `⚠️ **Error**: ${err.message}\n\nPlease check your network connection and try again.`,
+        true);
+    } finally {
+      isBusy = false;
+      sendBtn.disabled = false;
+      userInput.focus();
+    }
+  }
+
+  /* ─────────────────────────────────
+     FILE HANDLING
+  ───────────────────────────────── */
+  function fileEmoji(type, name) {
+    if (name.endsWith('.pdf') || type === 'application/pdf') return '📄';
+    if (type.startsWith('image/')) return '🖼️';
+    if (name.endsWith('.csv')) return '📊';
+    if (name.endsWith('.md'))  return '📝';
+    return '📎';
+  }
+
+  function readFileContent(file) {
+    return new Promise(resolve => {
+      const isText = file.type.startsWith('text/') || /\.(txt|md|csv|json)$/i.test(file.name);
+      const reader = new FileReader();
+      if (file.type.startsWith('image/')) {
+        reader.onload = () => resolve(`[Image: ${file.name}. Analyze based on filename and user context.]`);
+        reader.readAsDataURL(file);
+      } else if (isText) {
+        reader.onload = e => resolve(e.target.result);
+        reader.readAsText(file);
+      } else {
+        resolve(`[${file.type || 'file'}: ${file.name}, ${Math.round(file.size / 1024)} KB]`);
+      }
+    });
+  }
+
+  function renderAttachBar() {
+    if (!pendingFiles.length) { attachBar.classList.remove('visible'); attachBar.innerHTML = ''; return; }
+    attachBar.classList.add('visible');
+    attachBar.innerHTML = pendingFiles.map((f, i) => `
+      <div class="attach-chip">
+        <span class="ac-icon">${fileEmoji(f.type, f.name)}</span>
+        <span>${escHtml(f.name.slice(0, 25))}${f.name.length > 25 ? '…' : ''}</span>
+        <span class="ac-del" data-idx="${i}">✕</span>
+      </div>`).join('');
+    attachBar.querySelectorAll('.ac-del').forEach(el => {
+      el.addEventListener('click', () => { pendingFiles.splice(+el.dataset.idx, 1); renderAttachBar(); });
+    });
+  }
+
+  fileInput.addEventListener('change', async () => {
+    const files = Array.from(fileInput.files);
+    fileInput.value = '';
+
+    for (const f of files) {
+      const isPdf = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+
+      if (isPdf) {
+        // ── Full RAG pipeline ──
+        isBusy = true; sendBtn.disabled = true;
+        try {
+          showToast(`📄 Extracting "${f.name}"…`);
+          const fullText = await extractPdfText(f, (page, total) => {
+            showRagProgress(f.name, page, total);
+          });
+
+          if (!fullText.trim()) {
+            showToast(`⚠️ "${f.name}" is a scanned/image PDF — no selectable text found.`);
+            renderRagPanel();
+            continue;
+          }
+
+          const chunkCount = RAG.addDocument(f.name, fullText);
+          fileCount++;
+          renderRagPanel();
+          updateStats();
+          showToast(`✅ "${f.name}" indexed — ${chunkCount} chunks`);
+
+          // Show lightweight chip in attach bar
+          pendingFiles.push({ name: f.name, type: f.type, content: '', isRagIndexed: true });
+          renderAttachBar();
+
+          // ── Auto-summarize the PDF immediately ──
+          await autoSummarizePdf(f.name);
+
+        } catch (err) {
+          console.error('PDF error:', err);
+          pendingFiles.push({ name: f.name, type: f.type, content: `[PDF: ${f.name} — extraction failed: ${err.message}]`, isRagIndexed: false });
+          renderAttachBar();
+          showToast(`⚠️ PDF extraction failed: ${err.message}`);
+        } finally {
+          isBusy = false; sendBtn.disabled = false;
+        }
+
+      } else {
+        // ── Text / image files ──
+        try {
+          const content = await readFileContent(f);
+          pendingFiles.push({ name: f.name, type: f.type, content, isRagIndexed: false });
+          fileCount++;
+        } catch { showToast(`Could not read: ${f.name}`); }
+        renderAttachBar(); updateStats();
+        showToast(`📎 ${f.name} attached`);
+      }
+    }
+  });
+
+  /* ── Auto-summarize PDF after indexing ── */
+  async function autoSummarizePdf(docName) {
+    // Get representative sample chunks for initial summary
+    const sample = RAG.getDocSample(docName, 6);
+    if (!sample) return;
+
+    const savedMode = activeMode;
+    activeMode = 'summarize';
+
+    // Show summary request as a system message (no user bubble)
+    if (welcomeBanner) welcomeBanner.style.display = 'none';
+    showTyping();
+
+    try {
+      const summaryPrompt =
+        `I just uploaded the document "${docName}". Please provide an intelligent initial overview covering:\n` +
+        `1. What type of document this is and its main topic\n` +
+        `2. The key themes, topics, or sections covered\n` +
+        `3. The most important information or findings\n` +
+        `4. What questions I could usefully ask about this document\n\n` +
+        `Be specific — use actual content from the document, not generic statements.`;
+
+      const sampleChunks = RAG.index
+        .find(d => d.docName === docName)?.chunks
+        .slice(0, 6)
+        .map((c, i) => ({ docName, text: c.text, score: 10 - i, chunk: c })) || [];
+
+      const { text: reply } = await callGroq(summaryPrompt, [], sampleChunks);
+      hideTyping();
+
+      // Render as an AI message tagged with the doc name
+      const wrap = renderMessage('assistant', reply, false, [], true);
+      // Tag with document name
+      const tag  = wrap.querySelector('.rag-tag');
+      if (tag) tag.textContent = `🧠 Auto-summary · ${docName}`;
+
+      messages.push({ role: 'assistant', content: reply });
+      updateStats();
+
+      // Switch to PDF Chat mode
+      activeMode = 'pdfchat';
+      ensurePdfChatTab();
+      document.querySelectorAll('.mode-tab').forEach(b => {
+        b.classList.toggle('active', b.dataset.mode === 'pdfchat');
+      });
+      userInput.placeholder = `Ask anything about "${docName}"…`;
+
+    } catch (err) {
+      hideTyping();
+      console.error('Auto-summarize error:', err);
+      activeMode = savedMode;
+    }
+  }
+
+  /* ─────────────────────────────────
+     MODE TABS
+  ───────────────────────────────── */
+  const placeholders = {
+    research:  'Ask about research papers, literature, citations, trends…',
+    summarize: 'Paste or describe the paper you want summarized…',
+    review:    'Enter a topic for a structured literature review…',
+    cite:      'Provide paper details for citation generation…',
+    analyze:   'Describe or attach data/charts for analysis…',
+  };
+
+  document.querySelectorAll('.mode-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeMode = btn.dataset.mode;
+      document.querySelectorAll('.mode-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      userInput.placeholder = placeholders[activeMode] || placeholders.research;
+    });
+  });
+
+  /* ─────────────────────────────────
+     QUICK PROMPTS & TOOL CARDS
+  ───────────────────────────────── */
+  document.querySelectorAll('[data-qp]').forEach(el => {
+    el.addEventListener('click', () => {
+      userInput.value = el.dataset.qp;
+      autoResize();
+      userInput.focus();
+    });
+  });
+
+  /* ─────────────────────────────────
+     CLEAR / EXPORT
+  ───────────────────────────────── */
+  $('clearBtn').addEventListener('click', () => {
+    if (!confirm('Clear all messages and conversation history?')) return;
+    messages = []; queryCount = 0;
+    msgContainer.innerHTML = '';
+    welcomeBanner.style.display = 'flex';
+    updateStats();
+    showToast('Conversation cleared');
+  });
+
+  $('clearRagBtn').addEventListener('click', () => {
+    if (!confirm('Clear the RAG knowledge base? All indexed documents will be removed.')) return;
+    RAG.index = [];
+    pendingFiles = pendingFiles.filter(f => !f.isRagIndexed);
+    renderRagPanel();
+    renderAttachBar();
+    showToast('Knowledge base cleared');
+  });
+
+  $('clearRecentsBtn').addEventListener('click', () => {
+    localStorage.removeItem('ra_recents');
+    renderRecents();
+    showToast('Recent searches cleared');
+  });
+
+  $('exportBtn').addEventListener('click', () => {
+    const msgs = msgContainer.querySelectorAll('.msg');
+    if (!msgs.length) { showToast('No messages to export'); return; }
+    let lines = [
+      'AI RESEARCH ASSISTANT — CONVERSATION TRANSCRIPT',
+      `Model: Llama 3.3 70B via Groq`,
+      `Exported: ${new Date().toLocaleString()}`,
+      '═'.repeat(60), ''
+    ];
+    msgs.forEach(m => {
+      const name   = m.querySelector('.msg-name').textContent;
+      const ts     = m.querySelector('.msg-meta span:last-child').textContent;
+      const bubble = m.querySelector('.msg-bubble').innerText;
+      lines.push(`[${ts}] ${name}:\n${bubble}\n`);
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = `research-session-${new Date().toISOString().slice(0,10)}.txt`; a.click();
+    URL.revokeObjectURL(url);
+    showToast('Transcript exported ✓');
+  });
+
+  $('uploadBtn').addEventListener('click',      () => fileInput.click());
+  $('attachTrigger').addEventListener('click',  () => fileInput.click());
+  sendBtn.addEventListener('click', () => handleSend());
+
+  /* ─────────────────────────────────
+     INPUT AUTO-RESIZE & KEYBOARD
+  ───────────────────────────────── */
+  function autoResize() {
+    userInput.style.height = 'auto';
+    userInput.style.height = Math.min(userInput.scrollHeight, 120) + 'px';
+  }
+  userInput.addEventListener('input', autoResize);
+  userInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
+  });
+
+  /* ─────────────────────────────────
+     STATS
+  ───────────────────────────────── */
+  function updateStats() {
+    $('statMsgs').textContent  = messages.length;
+    $('statQ').textContent     = queryCount;
+    $('statFiles').textContent = fileCount;
+  }
+
+  /* ─────────────────────────────────
+     TOAST
+  ───────────────────────────────── */
+  function showToast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  /* ─────────────────────────────────
+     INIT
+  ───────────────────────────────── */
+  renderRecents();
+  renderRagPanel();
+  updateStats();
+  userInput.focus();
+
+  // Initial AI greeting
+  setTimeout(() => {
+    renderMessage('assistant',
+      '## Hello! 👋 I\'m your AI Research Assistant\n\n' +
+      'I use a **high-level RAG pipeline** to deeply understand and answer questions about any PDF.\n\n' +
+      '### 📄 How PDF Chat works\n' +
+      '1. **Upload** any PDF (even 500+ pages) via 📎 or the Upload button\n' +
+      '2. Every page is extracted with reading-order preservation\n' +
+      '3. Text is split into **sentence-aware overlapping chunks**\n' +
+      '4. **BM25 + IDF indexing** (industry-standard retrieval, better than TF-IDF)\n' +
+      '5. Your question expands into **multiple sub-queries** for better recall\n' +
+      '6. **MMR re-ranking** selects diverse, relevant chunks — no repetition\n' +
+      '7. Answers come **directly from your document** with grounding\n' +
+      '8. **Auto-summary** generated the moment you upload\n\n' +
+      '### 💬 What you can ask after uploading\n' +
+      '- *"What is the main argument of this paper?"*\n' +
+      '- *"Summarize the methodology section"*\n' +
+      '- *"What are the key findings and results?"*\n' +
+      '- *"What limitations do the authors mention?"*\n' +
+      '- *"Explain the concept of X from the document"*\n' +
+      '- *"Compare section A with section B"*\n\n' +
+      '### 🔬 Also available (no PDF needed)\n' +
+      'Literature reviews · Citation generation · Research gap analysis · Trend analysis · Proposal writing\n\n' +
+      '**Upload a PDF to get started →**'
+    );
+    updateStats();
+  }, 300);
+
+})();
+</script>
+</body>
+</html>
